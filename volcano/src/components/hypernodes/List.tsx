@@ -17,6 +17,8 @@
 import { ResourceListView } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import { VolcanoHyperNode } from '../../resources/hypernode';
 import { VolcanoTopologyInstallCheck } from '../common/CommonComponents';
+import { formatAllocatableSummary, resolveHyperNodeNodes, sumAllocatable } from './topology';
+import { useHyperNodeTopology } from './useHyperNodeTopology';
 
 /**
  * Renders the Volcano HyperNodes list page.
@@ -24,6 +26,18 @@ import { VolcanoTopologyInstallCheck } from '../common/CommonComponents';
  * @returns HyperNodes resource list view.
  */
 export default function HyperNodeList() {
+  const { getIndex, nodesError } = useHyperNodeTopology();
+
+  const getAllocatable = (hyperNode: VolcanoHyperNode) => {
+    const index = nodesError ? undefined : getIndex(hyperNode.cluster);
+    if (!index) {
+      return '-';
+    }
+
+    const { nodeNames } = resolveHyperNodeNodes(hyperNode.getName(), index);
+    return formatAllocatableSummary(sumAllocatable(nodeNames, index));
+  };
+
   return (
     <VolcanoTopologyInstallCheck>
       <ResourceListView
@@ -45,6 +59,14 @@ export default function HyperNodeList() {
             id: 'nodeCount',
             label: 'Node Count',
             getValue: (hyperNode: VolcanoHyperNode) => hyperNode.nodeCount,
+          },
+          {
+            id: 'allocatable',
+            label: 'Allocatable',
+            getValue: getAllocatable,
+            // The table caches getValue per row until the HyperNodes change, which would keep
+            // the value from before Nodes loaded, so the cell renders it again.
+            render: getAllocatable,
           },
           'age',
         ]}

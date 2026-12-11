@@ -25,7 +25,15 @@ import {
 import { useParams } from 'react-router-dom';
 import { HyperNodeMember, VolcanoHyperNode } from '../../resources/hypernode';
 import { VolcanoTopologyInstallCheck } from '../common/CommonComponents';
-import { getHyperNodeMemberDisplay } from './members';
+import { getHyperNodeMemberDisplay, NODE_ROUTE_NAME } from './members';
+import {
+  formatCpuCores,
+  formatMemory,
+  resolveHyperNodeNodes,
+  sumAllocatable,
+  type TopologyIndex,
+} from './topology';
+import { type HyperNodeTopologyData, useHyperNodeTopology } from './useHyperNodeTopology';
 
 /**
  * Builds the Members section for a HyperNode.
@@ -117,6 +125,99 @@ function getConditionsSection(hyperNode: VolcanoHyperNode) {
 }
 
 /**
+ * Builds the Allocatable section for a HyperNode: the allocatable CPU, memory and GPUs summed
+ * over every Node it covers, including the Nodes of its member HyperNodes.
+ *
+ * @param hyperNode HyperNode shown in the details page.
+ * @param topology Topology data of the page.
+ * @returns Section descriptor used by `DetailsGrid`.
+ */
+function getAllocatableSection(hyperNode: VolcanoHyperNode, topology: HyperNodeTopologyData) {
+  const index: TopologyIndex | undefined = topology.nodesError
+    ? undefined
+    : topology.getIndex(hyperNode.cluster);
+
+  if (!index) {
+    return {
+      id: 'allocatable',
+      section: (
+        <SectionBox title="Allocatable">
+          <NameValueTable
+            rows={[
+              {
+                name: 'Info',
+                value: topology.nodesError
+                  ? 'Nodes could not be listed, so allocatable resources are not available.'
+                  : 'Loading Nodes…',
+              },
+            ]}
+          />
+        </SectionBox>
+      ),
+    };
+  }
+
+  const { nodeNames, missingNodeNames, hasCycle } = resolveHyperNodeNodes(
+    hyperNode.getName(),
+    index
+  );
+  const summary = sumAllocatable(nodeNames, index);
+  const gpuBreakdown = Object.entries(summary.gpusByResource)
+    .map(([resource, count]) => `${resource}: ${count}`)
+    .join(', ');
+  const foundNodeNames = nodeNames.filter(node => !missingNodeNames.includes(node));
+
+  return {
+    id: 'allocatable',
+    section: (
+      <SectionBox title="Allocatable">
+        <NameValueTable
+          rows={[
+            { name: 'CPU', value: formatCpuCores(summary.cpuCores) },
+            { name: 'Memory', value: formatMemory(summary.memoryBytes) },
+            {
+              name: 'GPU',
+              value: gpuBreakdown ? `${summary.gpus} (${gpuBreakdown})` : summary.gpus,
+            },
+            {
+              name: 'Nodes Covered',
+              value: (
+                <>
+                  {nodeNames.length}
+                  {foundNodeNames.length > 0 && ': '}
+                  {foundNodeNames.map((node, position) => (
+                    <span key={node}>
+                      {position > 0 && ', '}
+                      <Link
+                        routeName={NODE_ROUTE_NAME}
+                        params={{ name: node }}
+                        activeCluster={hyperNode.cluster}
+                      >
+                        {node}
+                      </Link>
+                    </span>
+                  ))}
+                  {missingNodeNames.length > 0 && ` (not found: ${missingNodeNames.join(', ')})`}
+                </>
+              ),
+            },
+            ...(hasCycle
+              ? [
+                  {
+                    name: 'Warning',
+                    value:
+                      'A HyperNode member points back to one of its ancestors. The cycle was skipped.',
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </SectionBox>
+    ),
+  };
+}
+
+/**
  * Renders the Volcano HyperNode details page.
  *
  * @returns HyperNode details view with members, conditions and events.
@@ -124,6 +225,7 @@ function getConditionsSection(hyperNode: VolcanoHyperNode) {
 export default function HyperNodeDetail(props: { name?: string; cluster?: string }) {
   const params = useParams<{ name: string }>();
   const { name = params.name, cluster } = props;
+  const topology = useHyperNodeTopology(cluster);
 
   return (
     <VolcanoTopologyInstallCheck>
@@ -140,7 +242,13 @@ export default function HyperNodeDetail(props: { name?: string; cluster?: string
           ]
         }
         extraSections={(hyperNode: VolcanoHyperNode) =>
-          hyperNode ? [getMembersSection(hyperNode), getConditionsSection(hyperNode)] : []
+          hyperNode
+            ? [
+                getAllocatableSection(hyperNode, topology),
+                getMembersSection(hyperNode),
+                getConditionsSection(hyperNode),
+              ]
+            : []
         }
       />
     </VolcanoTopologyInstallCheck>
