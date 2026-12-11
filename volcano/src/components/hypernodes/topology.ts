@@ -386,3 +386,114 @@ export function formatAllocatableSummary(summary: AllocatableSummary) {
     summary.memoryBytes
   )} · GPU ${summary.gpus}`;
 }
+
+/** One HyperNode in the topology tree. */
+export interface HyperNodeTreeItem {
+  name: string;
+  /** The HyperNode, or `undefined` when a member points to a HyperNode that does not exist. */
+  hyperNode?: TopologyHyperNode;
+  /** Member HyperNodes, in member order. */
+  children: HyperNodeTreeItem[];
+  /** Nodes selected directly by this HyperNode's Node members, sorted. */
+  nodeNames: string[];
+  /** Whether this member points back to an ancestor. Such an item is not expanded. */
+  isCycle: boolean;
+}
+
+/**
+ * Returns the nodes a HyperNode selects with its own Node members, without its member
+ * HyperNodes.
+ *
+ * @param hyperNode HyperNode.
+ * @param index HyperNodes and Nodes of its cluster.
+ * @returns Sorted node names.
+ */
+export function getDirectNodeNames(hyperNode: TopologyHyperNode, index: TopologyIndex) {
+  const names = new Set<string>();
+  hyperNode.members
+    .filter(member => member.type === 'Node')
+    .forEach(member =>
+      getNodeMemberNames(member.selector, index.nodes.values()).forEach(node => names.add(node))
+    );
+  return [...names].sort();
+}
+
+function buildTreeItem(
+  name: string,
+  index: TopologyIndex,
+  ancestors: Set<string>
+): HyperNodeTreeItem {
+  const hyperNode = index.hyperNodes.get(name);
+  if (ancestors.has(name) || !hyperNode) {
+    return { name, hyperNode, children: [], nodeNames: [], isCycle: ancestors.has(name) };
+  }
+
+  ancestors.add(name);
+  const children = hyperNode.members
+    .map(getHyperNodeMemberName)
+    .filter((child): child is string => !!child)
+    .map(child => buildTreeItem(child, index, ancestors));
+  ancestors.delete(name);
+
+  return {
+    name,
+    hyperNode,
+    children,
+    nodeNames: getDirectNodeNames(hyperNode, index),
+    isCycle: false,
+  };
+}
+
+/**
+ * Returns the HyperNodes at the top of the topology: the ones no other HyperNode has as a
+ * member. When every HyperNode is some other HyperNode's member, which only happens with a
+ * cycle, the HyperNodes of the highest tier are used.
+ *
+ * @param index HyperNodes and Nodes of one cluster.
+ * @returns Root names, highest tier first, then by name.
+ */
+export function getRootHyperNodeNames(index: TopologyIndex): string[] {
+  const hyperNodes = [...index.hyperNodes.values()];
+  const claimed = new Set(
+    hyperNodes.flatMap(hyperNode =>
+      hyperNode.members
+        .map(getHyperNodeMemberName)
+        .filter(child => child && child !== hyperNode.name)
+    )
+  );
+
+  let roots = hyperNodes.filter(hyperNode => !claimed.has(hyperNode.name));
+  if (!roots.length && hyperNodes.length) {
+    const highestTier = Math.max(...hyperNodes.map(hyperNode => hyperNode.tier));
+    roots = hyperNodes.filter(hyperNode => hyperNode.tier === highestTier);
+  }
+
+  return roots
+    .sort((a, b) => b.tier - a.tier || a.name.localeCompare(b.name))
+    .map(hyperNode => hyperNode.name);
+}
+
+/**
+ * Builds the topology tree of one cluster: root HyperNodes, their member HyperNodes, and the
+ * Nodes each HyperNode selects directly.
+ *
+ * @param index HyperNodes and Nodes of one cluster.
+ * @returns One tree per root HyperNode.
+ */
+export function buildHyperNodeTree(index: TopologyIndex): HyperNodeTreeItem[] {
+  return getRootHyperNodeNames(index).map(name => buildTreeItem(name, index, new Set()));
+}
+
+/**
+ * Builds the topology tree below one HyperNode.
+ *
+ * @param name Name of the HyperNode.
+ * @param index HyperNodes and Nodes of its cluster.
+ * @returns The HyperNode's subtree, or `undefined` when it does not exist.
+ */
+export function buildHyperNodeSubtree(
+  name: string,
+  index: TopologyIndex
+): HyperNodeTreeItem | undefined {
+  return index.hyperNodes.has(name) ? buildTreeItem(name, index, new Set()) : undefined;
+}

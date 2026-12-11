@@ -14,10 +14,21 @@
  * limitations under the License.
  */
 
-import { ResourceListView } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import {
+  NameValueTable,
+  ResourceListView,
+  SectionBox,
+} from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { Typography } from '@mui/material';
 import { VolcanoHyperNode } from '../../resources/hypernode';
 import { VolcanoTopologyInstallCheck } from '../common/CommonComponents';
-import { formatAllocatableSummary, resolveHyperNodeNodes, sumAllocatable } from './topology';
+import HyperNodeTopologyTree from './HyperNodeTopologyTree';
+import {
+  buildHyperNodeTree,
+  formatAllocatableSummary,
+  resolveHyperNodeNodes,
+  sumAllocatable,
+} from './topology';
 import { useHyperNodeTopology } from './useHyperNodeTopology';
 
 /**
@@ -26,7 +37,7 @@ import { useHyperNodeTopology } from './useHyperNodeTopology';
  * @returns HyperNodes resource list view.
  */
 export default function HyperNodeList() {
-  const { getIndex, nodesError } = useHyperNodeTopology();
+  const { clusters, getIndex, nodesError } = useHyperNodeTopology();
 
   const getAllocatable = (hyperNode: VolcanoHyperNode) => {
     const index = nodesError ? undefined : getIndex(hyperNode.cluster);
@@ -40,6 +51,37 @@ export default function HyperNodeList() {
 
   return (
     <VolcanoTopologyInstallCheck>
+      <SectionBox title="Topology">
+        {nodesError ? (
+          <NameValueTable
+            rows={[
+              {
+                name: 'Info',
+                value: 'Nodes could not be listed, so the topology tree is not available.',
+              },
+            ]}
+          />
+        ) : (
+          clusters.map(cluster => {
+            const index = getIndex(cluster);
+            const items = index ? buildHyperNodeTree(index) : [];
+            if (!index || !items.length) {
+              return null;
+            }
+
+            return (
+              <div key={cluster}>
+                {clusters.length > 1 && (
+                  <Typography variant="subtitle2" mt={1}>
+                    {cluster}
+                  </Typography>
+                )}
+                <HyperNodeTopologyTree items={items} index={index} cluster={cluster || undefined} />
+              </div>
+            );
+          })
+        )}
+      </SectionBox>
       <ResourceListView
         title="Volcano HyperNodes"
         resourceClass={VolcanoHyperNode}

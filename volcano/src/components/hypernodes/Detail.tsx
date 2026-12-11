@@ -25,8 +25,10 @@ import {
 import { useParams } from 'react-router-dom';
 import { HyperNodeMember, VolcanoHyperNode } from '../../resources/hypernode';
 import { VolcanoTopologyInstallCheck } from '../common/CommonComponents';
+import HyperNodeTopologyTree from './HyperNodeTopologyTree';
 import { getHyperNodeMemberDisplay, NODE_ROUTE_NAME } from './members';
 import {
+  buildHyperNodeSubtree,
   formatCpuCores,
   formatMemory,
   resolveHyperNodeNodes,
@@ -218,6 +220,30 @@ function getAllocatableSection(hyperNode: VolcanoHyperNode, topology: HyperNodeT
 }
 
 /**
+ * Builds the Topology section for a HyperNode: its member HyperNodes and Nodes as a tree.
+ *
+ * @param hyperNode HyperNode shown in the details page.
+ * @param topology Topology data of the page.
+ * @returns Section descriptor, or `null` while Nodes are not available.
+ */
+function getTopologySection(hyperNode: VolcanoHyperNode, topology: HyperNodeTopologyData) {
+  const index = topology.nodesError ? undefined : topology.getIndex(hyperNode.cluster);
+  const subtree = index && buildHyperNodeSubtree(hyperNode.getName(), index);
+  if (!index || !subtree) {
+    return null;
+  }
+
+  return {
+    id: 'topology',
+    section: (
+      <SectionBox title="Topology">
+        <HyperNodeTopologyTree items={[subtree]} index={index} cluster={hyperNode.cluster} />
+      </SectionBox>
+    ),
+  };
+}
+
+/**
  * Renders the Volcano HyperNode details page.
  *
  * @returns HyperNode details view with members, conditions and events.
@@ -245,9 +271,10 @@ export default function HyperNodeDetail(props: { name?: string; cluster?: string
           hyperNode
             ? [
                 getAllocatableSection(hyperNode, topology),
+                getTopologySection(hyperNode, topology),
                 getMembersSection(hyperNode),
                 getConditionsSection(hyperNode),
-              ]
+              ].filter(Boolean)
             : []
         }
       />

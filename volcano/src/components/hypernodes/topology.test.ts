@@ -16,6 +16,8 @@
 
 import type { HyperNodeMember } from '../../resources/hypernode';
 import {
+  buildHyperNodeSubtree,
+  buildHyperNodeTree,
   compileMemberPattern,
   createTopologyIndex,
   formatAllocatableSummary,
@@ -235,5 +237,68 @@ describe('sumAllocatable', () => {
     expect(isGpuResource('amd.com/gpu')).toBe(true);
     expect(isGpuResource('nvidia.com/mig-1g.5gb')).toBe(false);
     expect(isGpuResource('cpu')).toBe(false);
+  });
+});
+
+describe('buildHyperNodeTree', () => {
+  it('puts unclaimed HyperNodes at the root and nests member HyperNodes and Nodes', () => {
+    const index = createTopologyIndex(
+      [
+        hyperNode('rack-a', 1, [exactNode('worker-1'), exactNode('worker-2')]),
+        hyperNode('rack-b', 1, [{ type: 'Node', selector: { regexMatch: { pattern: 'gpu' } } }]),
+        hyperNode('spine', 2, [exactHyperNode('rack-a'), exactHyperNode('rack-b')]),
+        hyperNode('lonely', 1, [exactNode('worker-1')]),
+      ],
+      nodes
+    );
+
+    const tree = buildHyperNodeTree(index);
+    expect(tree.map(item => item.name)).toEqual(['spine', 'lonely']);
+    expect(tree[0].nodeNames).toEqual([]);
+    expect(tree[0].children.map(child => [child.name, child.nodeNames])).toEqual([
+      ['rack-a', ['worker-1', 'worker-2']],
+      ['rack-b', ['gpu-1']],
+    ]);
+  });
+
+  it('shows a member HyperNode that does not exist as a leaf without a HyperNode', () => {
+    const index = createTopologyIndex([hyperNode('spine', 2, [exactHyperNode('ghost')])], nodes);
+
+    expect(buildHyperNodeTree(index)[0].children).toEqual([
+      { name: 'ghost', hyperNode: undefined, children: [], nodeNames: [], isCycle: false },
+    ]);
+  });
+
+  it('falls back to the highest tier when a cycle leaves no root, and marks the cycle', () => {
+    const index = createTopologyIndex(
+      [
+        hyperNode('a', 2, [exactHyperNode('b')]),
+        hyperNode('b', 1, [exactHyperNode('a'), exactNode('worker-1')]),
+      ],
+      nodes
+    );
+
+    const [root] = buildHyperNodeTree(index);
+    expect(root.name).toBe('a');
+    expect(root.children[0].name).toBe('b');
+    expect(root.children[0].nodeNames).toEqual(['worker-1']);
+    expect(root.children[0].children).toEqual([
+      expect.objectContaining({ name: 'a', isCycle: true, children: [] }),
+    ]);
+  });
+
+  it('builds the subtree of one HyperNode', () => {
+    const index = createTopologyIndex(
+      [
+        hyperNode('rack-a', 1, [exactNode('worker-1')]),
+        hyperNode('spine', 2, [exactHyperNode('rack-a')]),
+      ],
+      nodes
+    );
+
+    expect(buildHyperNodeSubtree('rack-a', index)).toEqual(
+      expect.objectContaining({ name: 'rack-a', nodeNames: ['worker-1'], children: [] })
+    );
+    expect(buildHyperNodeSubtree('nope', index)).toBeUndefined();
   });
 });

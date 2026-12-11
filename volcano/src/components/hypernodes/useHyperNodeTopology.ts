@@ -26,6 +26,8 @@ import {
 
 /** Topology data of the HyperNode pages, indexed per cluster. */
 export interface HyperNodeTopologyData {
+  /** Clusters with topology data, sorted. */
+  clusters: string[];
   /** Returns the topology index of a cluster, or `undefined` while Nodes are not available. */
   getIndex: (cluster?: string) => TopologyIndex | undefined;
   /** Error from listing Nodes, for example when RBAC forbids it. */
@@ -68,6 +70,7 @@ export function useHyperNodeTopology(cluster?: string): HyperNodeTopologyData {
   }, [hyperNodes, nodes]);
 
   return {
+    clusters: [...indexes.keys()].sort(),
     getIndex: (itemCluster?: string) => indexes.get(itemCluster ?? ''),
     nodesError,
   };
